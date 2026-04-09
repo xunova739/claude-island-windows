@@ -1,11 +1,23 @@
-import { app, BrowserWindow, shell, screen } from 'electron'
+import { app, BrowserWindow, shell, screen, ipcMain } from 'electron'
 import { join } from 'path'
 import { startSocketServer, cleanupSocketServer } from './socketServer'
 
+const COLLAPSED_WIDTH = 200
+const COLLAPSED_HEIGHT = 32
+const EXPANDED_WIDTH = 480
+const EXPANDED_HEIGHT = 320
+
+function centerWindowAtTop(win: BrowserWindow, width: number): void {
+  const primaryDisplay = screen.getPrimaryDisplay()
+  const { width: screenWidth } = primaryDisplay.workAreaSize
+  win.setPosition(Math.floor((screenWidth - width) / 2), 0)
+}
+
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
-    width: 480,
-    height: 320,
+    width: COLLAPSED_WIDTH,
+    height: COLLAPSED_HEIGHT,
+    show: false,
     frame: false,
     transparent: true,
     alwaysOnTop: true,
@@ -18,10 +30,7 @@ function createWindow(): BrowserWindow {
     }
   })
 
-  // Position: top center
-  const primaryDisplay = screen.getPrimaryDisplay()
-  const { width: screenWidth } = primaryDisplay.workAreaSize
-  win.setPosition(Math.floor((screenWidth - 480) / 2), 0)
+  centerWindowAtTop(win, COLLAPSED_WIDTH)
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url)
@@ -40,6 +49,17 @@ function createWindow(): BrowserWindow {
 app.whenReady().then(() => {
   const win = createWindow()
 
+  // Handle window resize requests from renderer
+  ipcMain.on('set-window-size', (_event, expanded: boolean) => {
+    if (expanded) {
+      win.setSize(EXPANDED_WIDTH, EXPANDED_HEIGHT)
+      centerWindowAtTop(win, EXPANDED_WIDTH)
+    } else {
+      win.setSize(COLLAPSED_WIDTH, COLLAPSED_HEIGHT)
+      centerWindowAtTop(win, COLLAPSED_WIDTH)
+    }
+  })
+
   // Start Unix socket server, passing window getter for IPC forwarding
   startSocketServer(() => BrowserWindow.getAllWindows())
 
@@ -48,9 +68,6 @@ app.whenReady().then(() => {
       createWindow()
     }
   })
-
-  // Suppress unused variable warning
-  void win
 })
 
 app.on('window-all-closed', () => {

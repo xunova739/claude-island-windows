@@ -137,9 +137,16 @@ export function processHookEvent(event: HookEvent, getWindows: () => BrowserWind
 
 function broadcastSessions(getWindows: () => BrowserWindow[]): void {
   const sessionList = Array.from(sessions.values())
+  const hasActiveSessions = sessionList.length > 0
+
   for (const win of getWindows()) {
-    if (!win.isDestroyed()) {
-      win.webContents.send('sessions-updated', sessionList)
+    if (win.isDestroyed()) continue
+    win.webContents.send('sessions-updated', sessionList)
+    // Show/hide window based on whether any sessions are active
+    if (hasActiveSessions) {
+      win.show()
+    } else {
+      win.hide()
     }
   }
 }

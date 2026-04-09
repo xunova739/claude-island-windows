@@ -1,23 +1,141 @@
-import React from 'react'
+import React, { useEffect, useState } from 'react'
+import { SessionState } from './types/session'
+
+const COLLAPSED_WIDTH = 200
+const COLLAPSED_HEIGHT = 32
+const EXPANDED_WIDTH = 480
+const EXPANDED_HEIGHT = 320
+
+const hudStyle: React.CSSProperties = {
+  width: '100%',
+  height: '100%',
+  background: 'rgba(15,15,15,0.92)',
+  borderRadius: '16px',
+  color: '#fff',
+  fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+  fontSize: '13px',
+  userSelect: 'none',
+  overflow: 'hidden',
+  display: 'flex',
+  flexDirection: 'column'
+}
+
+const collapsedBarStyle: React.CSSProperties = {
+  height: `${COLLAPSED_HEIGHT}px`,
+  display: 'flex',
+  alignItems: 'center',
+  gap: '8px',
+  padding: '0 16px',
+  flexShrink: 0
+}
+
+function getSessionDotColor(sessions: SessionState[]): string {
+  if (sessions.some((s) => s.phase === 'waitingForApproval')) return '#f59e0b'
+  if (sessions.some((s) => s.phase === 'processing')) return '#f97316'
+  if (sessions.some((s) => s.phase === 'waitingForInput')) return '#22c55e'
+  if (sessions.length > 0) return '#6b7280'
+  return '#374151'
+}
 
 const App: React.FC = () => {
+  const [sessions, setSessions] = useState<SessionState[]>([])
+  const [expanded, setExpanded] = useState(false)
+
+  useEffect(() => {
+    window.electron.ipcRenderer.on('sessions-updated', (...args: unknown[]) => {
+      const sessionList = args[0] as SessionState[]
+      setSessions(sessionList)
+      if (sessionList.length === 0) {
+        setExpanded(false)
+      }
+    })
+    return () => {
+      window.electron.ipcRenderer.removeAllListeners('sessions-updated')
+    }
+  }, [])
+
+  // Sync window size with expanded state
+  useEffect(() => {
+    window.electron.ipcRenderer.send('set-window-size', expanded)
+  }, [expanded])
+
+  const dotColor = getSessionDotColor(sessions)
+  const sessionCount = sessions.length
+
+  const containerStyle: React.CSSProperties = {
+    ...hudStyle,
+    width: expanded ? `${EXPANDED_WIDTH}px` : `${COLLAPSED_WIDTH}px`,
+    height: expanded ? `${EXPANDED_HEIGHT}px` : `${COLLAPSED_HEIGHT}px`
+  }
+
   return (
-    <div
-      style={{
-        background: 'rgba(15,15,15,0.92)',
-        borderRadius: '16px',
-        padding: '8px 16px',
-        color: '#fff',
-        fontSize: '13px',
-        fontFamily: 'monospace',
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '8px',
-        userSelect: 'none'
-      }}
-    >
-      <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#888', display: 'inline-block' }} />
-      Claude Island
+    <div style={containerStyle}>
+      {/* Collapsed bar (always visible when window is shown) */}
+      <div
+        style={collapsedBarStyle}
+        onClick={() => sessionCount > 0 && setExpanded((e) => !e)}
+      >
+        <span
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: '50%',
+            background: dotColor,
+            display: 'inline-block',
+            flexShrink: 0
+          }}
+        />
+        <span style={{ flex: 1, opacity: 0.9 }}>Claude Island</span>
+        {sessionCount > 0 && (
+          <span
+            style={{
+              fontSize: '11px',
+              opacity: 0.6,
+              background: 'rgba(255,255,255,0.1)',
+              borderRadius: '10px',
+              padding: '1px 6px'
+            }}
+          >
+            {sessionCount}
+          </span>
+        )}
+        {sessionCount > 0 && (
+          <span style={{ fontSize: '10px', opacity: 0.5 }}>{expanded ? '▲' : '▼'}</span>
+        )}
+      </div>
+
+      {/* Expanded content area (placeholder; filled by US-005 and US-006) */}
+      {expanded && (
+        <div
+          style={{
+            flex: 1,
+            overflowY: 'auto',
+            padding: '4px 8px 12px'
+          }}
+        >
+          {sessions.length === 0 ? (
+            <div style={{ opacity: 0.4, textAlign: 'center', marginTop: 16 }}>
+              No active sessions
+            </div>
+          ) : (
+            sessions.map((s) => (
+              <div
+                key={s.sessionId}
+                style={{
+                  padding: '6px 8px',
+                  borderRadius: '8px',
+                  marginBottom: '4px',
+                  background: 'rgba(255,255,255,0.05)',
+                  fontSize: '12px',
+                  opacity: 0.8
+                }}
+              >
+                {s.cwd || s.sessionId} — {s.phase}
+              </div>
+            ))
+          )}
+        </div>
+      )}
     </div>
   )
 }
