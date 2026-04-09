@@ -1,6 +1,7 @@
 import * as net from 'net'
 import * as fs from 'fs'
 import { BrowserWindow, ipcMain } from 'electron'
+import { processHookEvent } from './sessionManager'
 
 export const SOCKET_PATH = '/tmp/claude-island.sock'
 
@@ -92,7 +93,10 @@ function handleHookEvent(
     })
   }
 
-  // Forward event to all renderer windows
+  // Update session state based on event
+  processHookEvent(event, getWindows)
+
+  // Forward raw event to all renderer windows
   const windows = getWindows()
   for (const win of windows) {
     if (!win.isDestroyed()) {
