@@ -7,6 +7,7 @@ const COLLAPSED_HEIGHT = 32
 const EXPANDED_WIDTH = 480
 const EXPANDED_HEIGHT = 320
 const PERMISSION_COUNTDOWN = 10
+const COMPLETION_COUNTDOWN = 10
 
 const hudStyle: React.CSSProperties = {
   width: '100%',
@@ -192,7 +193,7 @@ function SessionRow({ session, onClick }: SessionRowProps): React.ReactElement {
 
 interface PermissionCardProps {
   session: SessionState
-  pendingCount: number   // additional pending approvals (excluding current)
+  pendingCount: number
   isHovered: boolean
   onAllow: (sessionId: string) => void
   onDeny: (sessionId: string) => void
@@ -212,13 +213,11 @@ function PermissionCard({
   const [countdown, setCountdown] = useState(PERMISSION_COUNTDOWN)
   const timedOutRef = useRef(false)
 
-  // Reset countdown when the session changes
   useEffect(() => {
     setCountdown(PERMISSION_COUNTDOWN)
     timedOutRef.current = false
   }, [session.sessionId])
 
-  // Countdown tick (paused when hovered)
   useEffect(() => {
     if (isHovered) return
     if (countdown <= 0) {
@@ -248,7 +247,6 @@ function PermissionCard({
         flexShrink: 0
       }}
     >
-      {/* Header row */}
       <div
         style={{
           display: 'flex',
@@ -297,7 +295,6 @@ function PermissionCard({
         </span>
       </div>
 
-      {/* Tool name */}
       <div style={{ marginBottom: '6px' }}>
         <span
           style={{
@@ -313,7 +310,6 @@ function PermissionCard({
         </span>
       </div>
 
-      {/* Tool input preview */}
       {toolPreviews.length > 0 && (
         <div style={{ marginBottom: '10px' }}>
           {toolPreviews.map((line, i) => (
@@ -335,7 +331,6 @@ function PermissionCard({
         </div>
       )}
 
-      {/* Action buttons */}
       <div style={{ display: 'flex', gap: '6px' }}>
         <button
           onClick={() => onDeny(session.sessionId)}
@@ -405,23 +400,179 @@ function PermissionCard({
   )
 }
 
+interface CompletionCardProps {
+  session: SessionState
+  isHovered: boolean
+  onClose: (sessionId: string) => void
+  onFocusTerminal: (sessionId: string) => void
+}
+
+function CompletionCard({
+  session,
+  isHovered,
+  onClose,
+  onFocusTerminal
+}: CompletionCardProps): React.ReactElement {
+  const [countdown, setCountdown] = useState(COMPLETION_COUNTDOWN)
+  const timedOutRef = useRef(false)
+
+  useEffect(() => {
+    setCountdown(COMPLETION_COUNTDOWN)
+    timedOutRef.current = false
+  }, [session.sessionId])
+
+  useEffect(() => {
+    if (isHovered) return
+    if (countdown <= 0) {
+      if (!timedOutRef.current) {
+        timedOutRef.current = true
+        onClose(session.sessionId)
+      }
+      return
+    }
+    const t = setTimeout(() => setCountdown((c) => c - 1), 1000)
+    return () => clearTimeout(t)
+  }, [countdown, isHovered, session.sessionId, onClose])
+
+  const projectName = getProjectName(session.cwd)
+
+  return (
+    <div
+      style={{
+        margin: '8px 8px 4px',
+        padding: '12px',
+        background: 'rgba(34,197,94,0.08)',
+        border: '1px solid rgba(34,197,94,0.3)',
+        borderRadius: '12px',
+        flexShrink: 0
+      }}
+    >
+      {/* Header */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: '8px'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+          <span style={{ fontSize: '14px', color: '#22c55e', lineHeight: 1 }}>✓</span>
+          <span style={{ fontSize: '12px', fontWeight: 600, color: '#22c55e', flexShrink: 0 }}>
+            任务完成
+          </span>
+          <span
+            style={{
+              fontSize: '12px',
+              opacity: 0.6,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis'
+            }}
+          >
+            · {projectName}
+          </span>
+        </div>
+        <span
+          style={{
+            fontSize: '11px',
+            opacity: isHovered ? 0.4 : 0.7,
+            flexShrink: 0,
+            marginLeft: '8px'
+          }}
+        >
+          {isHovered ? 'paused' : `${countdown}s`}
+        </span>
+      </div>
+
+      {/* Last message */}
+      {session.lastMessage && (
+        <div
+          style={{
+            fontSize: '11px',
+            opacity: 0.7,
+            marginBottom: '10px',
+            overflow: 'hidden',
+            display: '-webkit-box',
+            WebkitLineClamp: 4,
+            WebkitBoxOrient: 'vertical',
+            wordBreak: 'break-word'
+          }}
+        >
+          {session.lastMessage}
+        </div>
+      )}
+
+      {/* Buttons */}
+      <div style={{ display: 'flex', gap: '6px' }}>
+        <button
+          onClick={() => onClose(session.sessionId)}
+          style={{
+            flex: 1,
+            padding: '5px 8px',
+            fontSize: '11px',
+            borderRadius: '6px',
+            border: '1px solid rgba(255,255,255,0.2)',
+            background: 'rgba(255,255,255,0.06)',
+            color: '#fff',
+            cursor: 'pointer'
+          }}
+          onMouseEnter={(e) => {
+            ;(e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.12)'
+          }}
+          onMouseLeave={(e) => {
+            ;(e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.06)'
+          }}
+        >
+          关闭
+        </button>
+        <button
+          onClick={() => onFocusTerminal(session.sessionId)}
+          style={{
+            flex: 1,
+            padding: '5px 8px',
+            fontSize: '11px',
+            borderRadius: '6px',
+            border: 'none',
+            background: '#fff',
+            color: '#000',
+            cursor: 'pointer',
+            fontWeight: 500
+          }}
+          onMouseEnter={(e) => {
+            ;(e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.85)'
+          }}
+          onMouseLeave={(e) => {
+            ;(e.currentTarget as HTMLButtonElement).style.background = '#fff'
+          }}
+        >
+          跳转终端
+        </button>
+      </div>
+    </div>
+  )
+}
+
 const App: React.FC = () => {
   const [sessions, setSessions] = useState<SessionState[]>([])
   const [expanded, setExpanded] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
-  // Sessions marked for auto-approve
   const [autoApproveSessions, setAutoApproveSessions] = useState<Set<string>>(new Set())
+  // Queue of sessionIds awaiting completion notification
+  const [completionSessionIds, setCompletionSessionIds] = useState<string[]>([])
 
-  // Sessions waiting for approval
+  // Track previous phase per session to detect transitions
+  const prevPhaseRef = useRef<Map<string, SessionPhase>>(new Map())
+
   const pendingApproval = sessions.filter((s) => s.phase === 'waitingForApproval')
   const currentApproval = pendingApproval[0] ?? null
   const extraPendingCount = Math.max(0, pendingApproval.length - 1)
 
-  // Auto-approve logic: if the current approval card's session is in autoApprove, allow immediately
   const autoApproveRef = useRef<Set<string>>(autoApproveSessions)
   autoApproveRef.current = autoApproveSessions
   const processedAutoApproveRef = useRef<Set<string>>(new Set())
 
+  // Auto-approve logic
   useEffect(() => {
     if (!currentApproval) return
     const { sessionId } = currentApproval
@@ -434,6 +585,7 @@ const App: React.FC = () => {
     }
   }, [currentApproval])
 
+  // Subscribe to sessions updates
   useEffect(() => {
     window.electron.ipcRenderer.on('sessions-updated', (...args: unknown[]) => {
       const sessionList = args[0] as SessionState[]
@@ -447,7 +599,45 @@ const App: React.FC = () => {
     }
   }, [])
 
-  // Auto-expand when there's a waitingForApproval session (that's not auto-approved)
+  // Detect waitingForInput transitions for completion notifications
+  useEffect(() => {
+    const newCompletionIds: string[] = []
+    for (const session of sessions) {
+      const prevPhase = prevPhaseRef.current.get(session.sessionId)
+      // Only fire if we've seen this session before (prevPhase exists) and it just transitioned
+      if (
+        session.phase === 'waitingForInput' &&
+        prevPhase !== undefined &&
+        prevPhase !== 'waitingForInput'
+      ) {
+        newCompletionIds.push(session.sessionId)
+      }
+    }
+
+    // Update the phase map
+    const newMap = new Map<string, SessionPhase>()
+    for (const session of sessions) {
+      newMap.set(session.sessionId, session.phase)
+    }
+    prevPhaseRef.current = newMap
+
+    const activeIds = new Set(sessions.map((s) => s.sessionId))
+
+    setCompletionSessionIds((prev) => {
+      // Remove sessions that have ended
+      const filtered = prev.filter((id) => activeIds.has(id))
+      // Add newly transitioned sessions (dedup)
+      const existing = new Set(filtered)
+      const toAdd = newCompletionIds.filter((id) => !existing.has(id))
+      return [...filtered, ...toAdd]
+    })
+
+    if (newCompletionIds.length > 0) {
+      setExpanded(true)
+    }
+  }, [sessions])
+
+  // Auto-expand when there's a waitingForApproval session (not auto-approved)
   useEffect(() => {
     if (
       currentApproval &&
@@ -487,13 +677,27 @@ const App: React.FC = () => {
     window.electron.ipcRenderer.send('permission-timeout', sessionId)
   }, [])
 
+  const handleCompletionClose = useCallback((sessionId: string): void => {
+    setCompletionSessionIds((prev) => prev.filter((id) => id !== sessionId))
+  }, [])
+
+  const handleCompletionFocusTerminal = useCallback((sessionId: string): void => {
+    window.electron.ipcRenderer.send('focus-terminal', sessionId)
+    setCompletionSessionIds((prev) => prev.filter((id) => id !== sessionId))
+  }, [])
+
   const dotColor = getSessionDotColor(sessions)
   const sessionCount = sessions.length
   const sortedSessions = sortSessions(sessions)
 
-  // Show permission card only if current approval is not being auto-approved
   const showPermissionCard =
     currentApproval !== null && !autoApproveRef.current.has(currentApproval.sessionId)
+
+  // Current completion: first in queue that still exists in sessions
+  const currentCompletionId = completionSessionIds[0] ?? null
+  const currentCompletion = currentCompletionId
+    ? (sessions.find((s) => s.sessionId === currentCompletionId) ?? null)
+    : null
 
   const containerStyle: React.CSSProperties = {
     ...hudStyle,
@@ -507,7 +711,7 @@ const App: React.FC = () => {
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      {/* Collapsed bar (always visible when window is shown) */}
+      {/* Collapsed bar */}
       <div
         style={collapsedBarStyle}
         onClick={() => sessionCount > 0 && setExpanded((e) => !e)}
@@ -561,6 +765,16 @@ const App: React.FC = () => {
               onDeny={handleDeny}
               onAllowAll={handleAllowAll}
               onTimeout={handleTimeout}
+            />
+          )}
+
+          {/* Task completion card (shown when no permission card, or below it) */}
+          {currentCompletion && (
+            <CompletionCard
+              session={currentCompletion}
+              isHovered={isHovered}
+              onClose={handleCompletionClose}
+              onFocusTerminal={handleCompletionFocusTerminal}
             />
           )}
 
