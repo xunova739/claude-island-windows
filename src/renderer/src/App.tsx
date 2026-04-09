@@ -2,6 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
 import { SessionPhase, SessionState } from './types/session'
 
+interface HookStatus {
+  hooksConfigured: boolean
+  scriptExists: boolean
+}
+
 const COLLAPSED_WIDTH = 200
 const COLLAPSED_HEIGHT = 32
 const EXPANDED_WIDTH = 480
@@ -400,6 +405,177 @@ function PermissionCard({
   )
 }
 
+interface SettingsPanelProps {
+  onClose: () => void
+}
+
+function SettingsPanel({ onClose }: SettingsPanelProps): React.ReactElement {
+  const [hookStatus, setHookStatus] = useState<HookStatus | null>(null)
+  const [installing, setInstalling] = useState(false)
+  const [installError, setInstallError] = useState<string | null>(null)
+
+  const loadStatus = useCallback(async () => {
+    const status = (await window.electron.ipcRenderer.invoke('get-hook-status')) as HookStatus
+    setHookStatus(status)
+  }, [])
+
+  useEffect(() => {
+    void loadStatus()
+  }, [loadStatus])
+
+  const handleInstall = useCallback(async () => {
+    setInstalling(true)
+    setInstallError(null)
+    const result = (await window.electron.ipcRenderer.invoke('install-hooks')) as {
+      success: boolean
+      error?: string
+    }
+    setInstalling(false)
+    if (result.success) {
+      await loadStatus()
+    } else {
+      setInstallError(result.error ?? 'Unknown error')
+    }
+  }, [loadStatus])
+
+  const installed = hookStatus?.hooksConfigured && hookStatus?.scriptExists
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        background: 'rgba(15,15,15,0.98)',
+        borderRadius: '16px',
+        zIndex: 100,
+        display: 'flex',
+        flexDirection: 'column',
+        padding: '16px'
+      }}
+    >
+      {/* Header */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: '16px'
+        }}
+      >
+        <span style={{ fontSize: '13px', fontWeight: 600 }}>设置</span>
+        <button
+          onClick={onClose}
+          style={{
+            background: 'none',
+            border: 'none',
+            color: 'rgba(255,255,255,0.5)',
+            cursor: 'pointer',
+            fontSize: '16px',
+            lineHeight: 1,
+            padding: '2px 6px'
+          }}
+        >
+          ✕
+        </button>
+      </div>
+
+      {/* Hook status section */}
+      <div
+        style={{
+          background: 'rgba(255,255,255,0.05)',
+          borderRadius: '10px',
+          padding: '12px'
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: '8px'
+          }}
+        >
+          <span style={{ fontSize: '12px', fontWeight: 500 }}>Claude Code Hook</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span
+              style={{
+                display: 'inline-block',
+                width: 8,
+                height: 8,
+                borderRadius: '50%',
+                background: hookStatus === null ? '#6b7280' : installed ? '#22c55e' : '#ef4444',
+                flexShrink: 0
+              }}
+            />
+            <span style={{ fontSize: '11px', opacity: 0.6 }}>
+              {hookStatus === null ? '检查中…' : installed ? '已安装' : '未安装'}
+            </span>
+          </div>
+        </div>
+
+        {hookStatus && !installed && (
+          <>
+            {!hookStatus.scriptExists && (
+              <div
+                style={{
+                  fontSize: '11px',
+                  opacity: 0.5,
+                  marginBottom: '8px'
+                }}
+              >
+                脚本未复制至 ~/.claude/hooks/
+              </div>
+            )}
+            {!hookStatus.hooksConfigured && (
+              <div
+                style={{
+                  fontSize: '11px',
+                  opacity: 0.5,
+                  marginBottom: '8px'
+                }}
+              >
+                ~/.claude/settings.json 未配置 hooks
+              </div>
+            )}
+            <button
+              onClick={() => { void handleInstall() }}
+              disabled={installing}
+              style={{
+                width: '100%',
+                padding: '6px 12px',
+                fontSize: '11px',
+                borderRadius: '6px',
+                border: '1px solid rgba(255,255,255,0.2)',
+                background: installing ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.1)',
+                color: installing ? 'rgba(255,255,255,0.4)' : '#fff',
+                cursor: installing ? 'default' : 'pointer',
+                marginTop: '4px'
+              }}
+            >
+              {installing ? '安装中…' : '自动安装 Hook'}
+            </button>
+            {installError && (
+              <div
+                style={{
+                  fontSize: '11px',
+                  color: '#ef4444',
+                  marginTop: '6px',
+                  wordBreak: 'break-all'
+                }}
+              >
+                {installError}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 interface CompletionCardProps {
   session: SessionState
   isHovered: boolean
@@ -557,6 +733,7 @@ const App: React.FC = () => {
   const [sessions, setSessions] = useState<SessionState[]>([])
   const [expanded, setExpanded] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
+  const [showSettings, setShowSettings] = useState(false)
   const [autoApproveSessions, setAutoApproveSessions] = useState<Set<string>>(new Set())
   // Queue of sessionIds awaiting completion notification
   const [completionSessionIds, setCompletionSessionIds] = useState<string[]>([])
@@ -707,10 +884,15 @@ const App: React.FC = () => {
 
   return (
     <div
-      style={containerStyle}
+      style={{ ...containerStyle, position: 'relative' }}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
+      {/* Settings panel overlay */}
+      {showSettings && expanded && (
+        <SettingsPanel onClose={() => setShowSettings(false)} />
+      )}
+
       {/* Collapsed bar */}
       <div
         style={collapsedBarStyle}
@@ -743,6 +925,28 @@ const App: React.FC = () => {
         {sessionCount > 0 && (
           <span style={{ fontSize: '10px', opacity: 0.5 }}>{expanded ? '▲' : '▼'}</span>
         )}
+        <button
+          onClick={(e) => {
+            e.stopPropagation()
+            if (!expanded) {
+              setExpanded(true)
+            }
+            setShowSettings((s) => !s)
+          }}
+          title="设置"
+          style={{
+            background: 'none',
+            border: 'none',
+            color: 'rgba(255,255,255,0.45)',
+            cursor: 'pointer',
+            fontSize: '13px',
+            lineHeight: 1,
+            padding: '2px 2px',
+            flexShrink: 0
+          }}
+        >
+          ⚙
+        </button>
       </div>
 
       {/* Expanded content */}

@@ -4,6 +4,7 @@ import { startSocketServer, cleanupSocketServer } from './socketServer'
 import { createTray } from './tray'
 import { focusTerminalByPid } from './focusTerminal'
 import { getSessions } from './sessionManager'
+import { getHookStatus, installHooks } from './hookInstaller'
 
 const COLLAPSED_WIDTH = 200
 const COLLAPSED_HEIGHT = 32
@@ -70,6 +71,10 @@ app.whenReady().then(() => {
       focusTerminalByPid(session.pid)
     }
   })
+
+  // Hook installer IPC handlers
+  ipcMain.handle('get-hook-status', () => getHookStatus())
+  ipcMain.handle('install-hooks', () => installHooks())
 
   // Create system tray icon
   createTray(win)
