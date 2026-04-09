@@ -6,6 +6,7 @@ import { focusTerminalByPid } from './focusTerminal'
 import { getSessions } from './sessionManager'
 import { getHookStatus, installHooks } from './hookInstaller'
 import { loadSettings, saveSettings, getStartupEnabled, setStartupEnabled, AppSettings } from './appSettings'
+import { checkForUpdate, downloadUpdate, installAndRelaunch } from './updater'
 
 const COLLAPSED_WIDTH = 200
 const COLLAPSED_HEIGHT = 32
@@ -92,6 +93,22 @@ app.whenReady().then(() => {
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : String(err) }
     }
+  })
+
+  // Auto-updater IPC handlers
+  ipcMain.handle('check-for-update', () => checkForUpdate())
+  ipcMain.handle('download-update', async (_event, url: string) => {
+    try {
+      const installerPath = await downloadUpdate(url, (percent) => {
+        win.webContents.send('update-progress', percent)
+      })
+      return { success: true, installerPath }
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+  ipcMain.on('install-and-relaunch', (_event, installerPath: string) => {
+    installAndRelaunch(installerPath)
   })
 
   // Create system tray icon

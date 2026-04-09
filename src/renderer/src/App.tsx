@@ -12,6 +12,15 @@ interface AppSettings {
   notificationSound: 'none' | 'default'
 }
 
+type UpdateStatus = 'idle' | 'checking' | 'found' | 'downloading' | 'readyToInstall' | 'installing'
+
+interface UpdateInfo {
+  version: string
+  downloadUrl: string
+  publishedAt: string
+  size: number
+}
+
 const COLLAPSED_WIDTH = 200
 const COLLAPSED_HEIGHT = 32
 const EXPANDED_WIDTH = 480
@@ -458,6 +467,10 @@ function SettingsPanel({ onClose }: SettingsPanelProps): React.ReactElement {
   const [installError, setInstallError] = useState<string | null>(null)
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [saving, setSaving] = useState(false)
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>('idle')
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null)
+  const [downloadProgress, setDownloadProgress] = useState(0)
+  const installerPathRef = useRef<string | null>(null)
 
   const loadStatus = useCallback(async () => {
     const status = (await window.electron.ipcRenderer.invoke('get-hook-status')) as HookStatus
@@ -506,6 +519,53 @@ function SettingsPanel({ onClose }: SettingsPanelProps): React.ReactElement {
       setInstallError(result.error ?? 'Unknown error')
     }
   }, [loadStatus])
+
+  // Update progress listener
+  useEffect(() => {
+    window.electron.ipcRenderer.on('update-progress', (...args: unknown[]) => {
+      const percent = args[0] as number
+      setDownloadProgress(percent)
+      if (percent >= 100) {
+        setUpdateStatus('readyToInstall')
+      }
+    })
+    return () => {
+      window.electron.ipcRenderer.removeAllListeners('update-progress')
+    }
+  }, [])
+
+  const handleCheckUpdate = useCallback(async () => {
+    setUpdateStatus('checking')
+    const info = (await window.electron.ipcRenderer.invoke('check-for-update')) as UpdateInfo | null
+    if (info) {
+      setUpdateInfo(info)
+      setUpdateStatus('found')
+    } else {
+      setUpdateStatus('idle')
+    }
+  }, [])
+
+  const handleDownloadUpdate = useCallback(async () => {
+    if (!updateInfo) return
+    setUpdateStatus('downloading')
+    setDownloadProgress(0)
+    const result = (await window.electron.ipcRenderer.invoke(
+      'download-update',
+      updateInfo.downloadUrl
+    )) as { success: boolean; installerPath?: string; error?: string }
+    if (result.success && result.installerPath) {
+      installerPathRef.current = result.installerPath
+      setUpdateStatus('readyToInstall')
+    } else {
+      setUpdateStatus('found')
+    }
+  }, [updateInfo])
+
+  const handleInstallAndRelaunch = useCallback(() => {
+    if (!installerPathRef.current) return
+    setUpdateStatus('installing')
+    window.electron.ipcRenderer.send('install-and-relaunch', installerPathRef.current)
+  }, [])
 
   const installed = hookStatus?.hooksConfigured && hookStatus?.scriptExists
 
@@ -672,6 +732,114 @@ function SettingsPanel({ onClose }: SettingsPanelProps): React.ReactElement {
               <div style={{ fontSize: '11px', color: '#ef4444', marginTop: '6px', wordBreak: 'break-all' }}>
                 {installError}
               </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Update section */}
+      <div
+        style={{
+          background: 'rgba(255,255,255,0.05)',
+          borderRadius: '10px',
+          padding: '12px',
+          marginTop: '10px'
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: updateStatus === 'idle' || updateStatus === 'checking' ? 0 : '10px'
+          }}
+        >
+          <span style={{ fontSize: '12px', fontWeight: 500 }}>应用更新</span>
+          {(updateStatus === 'idle' || updateStatus === 'checking') && (
+            <button
+              onClick={() => { void handleCheckUpdate() }}
+              disabled={updateStatus === 'checking'}
+              style={{
+                padding: '3px 10px',
+                fontSize: '11px',
+                borderRadius: '5px',
+                border: '1px solid rgba(255,255,255,0.2)',
+                background: updateStatus === 'checking' ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.1)',
+                color: updateStatus === 'checking' ? 'rgba(255,255,255,0.4)' : '#fff',
+                cursor: updateStatus === 'checking' ? 'default' : 'pointer'
+              }}
+            >
+              {updateStatus === 'checking' ? '检查中…' : '检查更新'}
+            </button>
+          )}
+        </div>
+
+        {(updateStatus === 'found' || updateStatus === 'downloading' || updateStatus === 'readyToInstall' || updateStatus === 'installing') && updateInfo && (
+          <>
+            <div style={{ fontSize: '11px', opacity: 0.7, marginBottom: '8px' }}>
+              版本：{updateInfo.version}
+            </div>
+            {updateStatus === 'downloading' && (
+              <>
+                <div
+                  style={{
+                    height: 6,
+                    borderRadius: 3,
+                    background: 'rgba(255,255,255,0.1)',
+                    overflow: 'hidden',
+                    marginBottom: '6px'
+                  }}
+                >
+                  <div
+                    style={{
+                      height: '100%',
+                      width: `${downloadProgress}%`,
+                      background: '#3b82f6',
+                      borderRadius: 3,
+                      transition: 'width 0.2s'
+                    }}
+                  />
+                </div>
+                <div style={{ fontSize: '11px', opacity: 0.5, marginBottom: '8px' }}>
+                  {downloadProgress}%
+                </div>
+              </>
+            )}
+            {updateStatus === 'found' && (
+              <button
+                onClick={() => { void handleDownloadUpdate() }}
+                style={{
+                  width: '100%',
+                  padding: '6px 12px',
+                  fontSize: '11px',
+                  borderRadius: '6px',
+                  border: '1px solid rgba(59,130,246,0.5)',
+                  background: 'rgba(59,130,246,0.15)',
+                  color: '#3b82f6',
+                  cursor: 'pointer'
+                }}
+              >
+                Download Update
+              </button>
+            )}
+            {(updateStatus === 'readyToInstall' || updateStatus === 'installing') && (
+              <button
+                onClick={handleInstallAndRelaunch}
+                disabled={updateStatus === 'installing'}
+                style={{
+                  width: '100%',
+                  padding: '6px 12px',
+                  fontSize: '11px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: updateStatus === 'installing' ? 'rgba(255,255,255,0.1)' : '#fff',
+                  color: updateStatus === 'installing' ? 'rgba(255,255,255,0.4)' : '#000',
+                  cursor: updateStatus === 'installing' ? 'default' : 'pointer',
+                  fontWeight: 500
+                }}
+              >
+                {updateStatus === 'installing' ? '安装中…' : 'Install & Relaunch'}
+              </button>
             )}
           </>
         )}
