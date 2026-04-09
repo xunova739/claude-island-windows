@@ -13,6 +13,7 @@ const EXPANDED_WIDTH = 480
 const EXPANDED_HEIGHT = 320
 const PERMISSION_COUNTDOWN = 10
 const COMPLETION_COUNTDOWN = 10
+const AUTO_COLLAPSE_DELAY = 5000
 
 const hudStyle: React.CSSProperties = {
   width: '100%',
@@ -823,6 +824,43 @@ const App: React.FC = () => {
       setExpanded(true)
     }
   }, [currentApproval])
+
+  // 5-second auto-collapse when mouse leaves (inhibited while notification cards are shown)
+  const autoCollapseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    // Inline-compute whether notification cards are active (same logic as render)
+    const pendingApprovalSessions = sessions.filter((s) => s.phase === 'waitingForApproval')
+    const firstApproval = pendingApprovalSessions[0] ?? null
+    const hasPermissionCard = firstApproval !== null && !autoApproveRef.current.has(firstApproval.sessionId)
+    const firstCompletionId = completionSessionIds[0] ?? null
+    const hasCompletionCard = firstCompletionId !== null && sessions.some((s) => s.sessionId === firstCompletionId)
+    const hasActiveCards = hasPermissionCard || hasCompletionCard
+
+    if (!expanded || hasActiveCards) {
+      if (autoCollapseTimerRef.current) {
+        clearTimeout(autoCollapseTimerRef.current)
+        autoCollapseTimerRef.current = null
+      }
+      return
+    }
+    if (isHovered) {
+      if (autoCollapseTimerRef.current) {
+        clearTimeout(autoCollapseTimerRef.current)
+        autoCollapseTimerRef.current = null
+      }
+    } else {
+      autoCollapseTimerRef.current = setTimeout(() => {
+        setExpanded(false)
+      }, AUTO_COLLAPSE_DELAY)
+    }
+    return () => {
+      if (autoCollapseTimerRef.current) {
+        clearTimeout(autoCollapseTimerRef.current)
+        autoCollapseTimerRef.current = null
+      }
+    }
+  }, [isHovered, expanded, sessions, completionSessionIds])
 
   // Sync window size with expanded state
   useEffect(() => {
