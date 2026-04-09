@@ -2,6 +2,8 @@ import { app, BrowserWindow, shell, screen, ipcMain } from 'electron'
 import { join } from 'path'
 import { startSocketServer, cleanupSocketServer } from './socketServer'
 import { createTray } from './tray'
+import { focusTerminalByPid } from './focusTerminal'
+import { getSessions } from './sessionManager'
 
 const COLLAPSED_WIDTH = 200
 const COLLAPSED_HEIGHT = 32
@@ -58,6 +60,14 @@ app.whenReady().then(() => {
     } else {
       win.setSize(COLLAPSED_WIDTH, COLLAPSED_HEIGHT)
       centerWindowAtTop(win, COLLAPSED_WIDTH)
+    }
+  })
+
+  // Handle focus-terminal requests from renderer
+  ipcMain.on('focus-terminal', (_event, sessionId: string) => {
+    const session = getSessions().get(sessionId)
+    if (session?.pid != null) {
+      focusTerminalByPid(session.pid)
     }
   })
 
