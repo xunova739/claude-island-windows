@@ -1,5 +1,6 @@
 import { app, BrowserWindow, shell, screen } from 'electron'
 import { join } from 'path'
+import { startSocketServer, cleanupSocketServer } from './socketServer'
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -37,17 +38,27 @@ function createWindow(): BrowserWindow {
 }
 
 app.whenReady().then(() => {
-  createWindow()
+  const win = createWindow()
+
+  // Start Unix socket server, passing window getter for IPC forwarding
+  startSocketServer(() => BrowserWindow.getAllWindows())
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow()
     }
   })
+
+  // Suppress unused variable warning
+  void win
 })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
+})
+
+app.on('will-quit', () => {
+  cleanupSocketServer()
 })
