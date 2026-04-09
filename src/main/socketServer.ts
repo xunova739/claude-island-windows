@@ -74,6 +74,15 @@ export function startSocketServer(getWindows: () => BrowserWindow[]): net.Server
     pendingPermissions.delete(sessionId)
   })
 
+  // Handle permission timeout: close socket without sending decision (Claude Code falls back to terminal)
+  ipcMain.on('permission-timeout', (_event, sessionId: string) => {
+    const socket = pendingPermissions.get(sessionId)
+    if (socket && !socket.destroyed) {
+      socket.end()
+    }
+    pendingPermissions.delete(sessionId)
+  })
+
   return server
 }
 

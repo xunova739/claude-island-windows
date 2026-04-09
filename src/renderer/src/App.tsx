@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import './App.css'
 import { SessionPhase, SessionState } from './types/session'
 
@@ -6,6 +6,7 @@ const COLLAPSED_WIDTH = 200
 const COLLAPSED_HEIGHT = 32
 const EXPANDED_WIDTH = 480
 const EXPANDED_HEIGHT = 320
+const PERMISSION_COUNTDOWN = 10
 
 const hudStyle: React.CSSProperties = {
   width: '100%',
@@ -56,6 +57,22 @@ function getProjectName(cwd: string): string {
   if (!cwd) return 'Unknown'
   const parts = cwd.replace(/\\/g, '/').split('/')
   return parts[parts.length - 1] || parts[parts.length - 2] || cwd
+}
+
+function renderToolInputPreview(toolInput: unknown): string[] {
+  if (!toolInput) return []
+  if (typeof toolInput === 'string') {
+    return [toolInput.slice(0, 120)]
+  }
+  if (typeof toolInput === 'object' && toolInput !== null) {
+    return Object.entries(toolInput as Record<string, unknown>)
+      .slice(0, 3)
+      .map(([k, v]) => {
+        const val = typeof v === 'string' ? v : JSON.stringify(v)
+        return `${k}: ${val}`.slice(0, 120)
+      })
+  }
+  return []
 }
 
 interface StatusIconProps {
@@ -173,9 +190,249 @@ function SessionRow({ session, onClick }: SessionRowProps): React.ReactElement {
   )
 }
 
+interface PermissionCardProps {
+  session: SessionState
+  pendingCount: number   // additional pending approvals (excluding current)
+  isHovered: boolean
+  onAllow: (sessionId: string) => void
+  onDeny: (sessionId: string) => void
+  onAllowAll: (sessionId: string) => void
+  onTimeout: (sessionId: string) => void
+}
+
+function PermissionCard({
+  session,
+  pendingCount,
+  isHovered,
+  onAllow,
+  onDeny,
+  onAllowAll,
+  onTimeout
+}: PermissionCardProps): React.ReactElement {
+  const [countdown, setCountdown] = useState(PERMISSION_COUNTDOWN)
+  const timedOutRef = useRef(false)
+
+  // Reset countdown when the session changes
+  useEffect(() => {
+    setCountdown(PERMISSION_COUNTDOWN)
+    timedOutRef.current = false
+  }, [session.sessionId])
+
+  // Countdown tick (paused when hovered)
+  useEffect(() => {
+    if (isHovered) return
+    if (countdown <= 0) {
+      if (!timedOutRef.current) {
+        timedOutRef.current = true
+        onTimeout(session.sessionId)
+      }
+      return
+    }
+    const t = setTimeout(() => setCountdown((c) => c - 1), 1000)
+    return () => clearTimeout(t)
+  }, [countdown, isHovered, session.sessionId, onTimeout])
+
+  const tool = session.pendingTool
+  const toolName = tool?.toolName ?? ''
+  const toolPreviews = tool ? renderToolInputPreview(tool.toolInput) : []
+  const projectName = getProjectName(session.cwd)
+
+  return (
+    <div
+      style={{
+        margin: '8px 8px 4px',
+        padding: '12px',
+        background: 'rgba(245,158,11,0.08)',
+        border: '1px solid rgba(245,158,11,0.3)',
+        borderRadius: '12px',
+        flexShrink: 0
+      }}
+    >
+      {/* Header row */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: '8px'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+          <span style={{ fontSize: '13px', color: '#f59e0b', fontWeight: 600 }}>!</span>
+          <span
+            style={{
+              fontSize: '12px',
+              fontWeight: 600,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis'
+            }}
+          >
+            {projectName}
+          </span>
+          {pendingCount > 0 && (
+            <span
+              style={{
+                fontSize: '10px',
+                background: 'rgba(245,158,11,0.3)',
+                color: '#f59e0b',
+                borderRadius: '10px',
+                padding: '1px 5px',
+                flexShrink: 0
+              }}
+            >
+              +{pendingCount}
+            </span>
+          )}
+        </div>
+        <span
+          style={{
+            fontSize: '11px',
+            opacity: isHovered ? 0.4 : 0.7,
+            flexShrink: 0,
+            marginLeft: '8px'
+          }}
+        >
+          {isHovered ? 'paused' : `${countdown}s`}
+        </span>
+      </div>
+
+      {/* Tool name */}
+      <div style={{ marginBottom: '6px' }}>
+        <span
+          style={{
+            fontSize: '12px',
+            color: '#f59e0b',
+            fontFamily: 'monospace',
+            background: 'rgba(245,158,11,0.1)',
+            padding: '1px 6px',
+            borderRadius: '4px'
+          }}
+        >
+          {toolName || 'unknown'}
+        </span>
+      </div>
+
+      {/* Tool input preview */}
+      {toolPreviews.length > 0 && (
+        <div style={{ marginBottom: '10px' }}>
+          {toolPreviews.map((line, i) => (
+            <div
+              key={i}
+              style={{
+                fontSize: '11px',
+                opacity: 0.6,
+                fontFamily: 'monospace',
+                overflow: 'hidden',
+                whiteSpace: 'nowrap',
+                textOverflow: 'ellipsis',
+                marginBottom: i < toolPreviews.length - 1 ? '2px' : 0
+              }}
+            >
+              {line}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Action buttons */}
+      <div style={{ display: 'flex', gap: '6px' }}>
+        <button
+          onClick={() => onDeny(session.sessionId)}
+          style={{
+            flex: 1,
+            padding: '5px 8px',
+            fontSize: '11px',
+            borderRadius: '6px',
+            border: '1px solid rgba(255,255,255,0.2)',
+            background: 'rgba(255,255,255,0.06)',
+            color: '#fff',
+            cursor: 'pointer'
+          }}
+          onMouseEnter={(e) => {
+            ;(e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.12)'
+          }}
+          onMouseLeave={(e) => {
+            ;(e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.06)'
+          }}
+        >
+          Deny
+        </button>
+        <button
+          onClick={() => onAllow(session.sessionId)}
+          style={{
+            flex: 1,
+            padding: '5px 8px',
+            fontSize: '11px',
+            borderRadius: '6px',
+            border: '1px solid rgba(255,255,255,0.3)',
+            background: 'rgba(255,255,255,0.12)',
+            color: '#fff',
+            cursor: 'pointer'
+          }}
+          onMouseEnter={(e) => {
+            ;(e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.2)'
+          }}
+          onMouseLeave={(e) => {
+            ;(e.currentTarget as HTMLButtonElement).style.background = 'rgba(255,255,255,0.12)'
+          }}
+        >
+          Allow
+        </button>
+        <button
+          onClick={() => onAllowAll(session.sessionId)}
+          style={{
+            flex: 1,
+            padding: '5px 8px',
+            fontSize: '11px',
+            borderRadius: '6px',
+            border: '1px solid rgba(245,158,11,0.5)',
+            background: 'rgba(245,158,11,0.15)',
+            color: '#f59e0b',
+            cursor: 'pointer'
+          }}
+          onMouseEnter={(e) => {
+            ;(e.currentTarget as HTMLButtonElement).style.background = 'rgba(245,158,11,0.25)'
+          }}
+          onMouseLeave={(e) => {
+            ;(e.currentTarget as HTMLButtonElement).style.background = 'rgba(245,158,11,0.15)'
+          }}
+        >
+          Allow All
+        </button>
+      </div>
+    </div>
+  )
+}
+
 const App: React.FC = () => {
   const [sessions, setSessions] = useState<SessionState[]>([])
   const [expanded, setExpanded] = useState(false)
+  const [isHovered, setIsHovered] = useState(false)
+  // Sessions marked for auto-approve
+  const [autoApproveSessions, setAutoApproveSessions] = useState<Set<string>>(new Set())
+
+  // Sessions waiting for approval
+  const pendingApproval = sessions.filter((s) => s.phase === 'waitingForApproval')
+  const currentApproval = pendingApproval[0] ?? null
+  const extraPendingCount = Math.max(0, pendingApproval.length - 1)
+
+  // Auto-approve logic: if the current approval card's session is in autoApprove, allow immediately
+  const autoApproveRef = useRef<Set<string>>(autoApproveSessions)
+  autoApproveRef.current = autoApproveSessions
+  const processedAutoApproveRef = useRef<Set<string>>(new Set())
+
+  useEffect(() => {
+    if (!currentApproval) return
+    const { sessionId } = currentApproval
+    if (
+      autoApproveRef.current.has(sessionId) &&
+      !processedAutoApproveRef.current.has(sessionId)
+    ) {
+      processedAutoApproveRef.current.add(sessionId)
+      window.electron.ipcRenderer.send('permission-response', sessionId, 'allow')
+    }
+  }, [currentApproval])
 
   useEffect(() => {
     window.electron.ipcRenderer.on('sessions-updated', (...args: unknown[]) => {
@@ -190,18 +447,53 @@ const App: React.FC = () => {
     }
   }, [])
 
+  // Auto-expand when there's a waitingForApproval session (that's not auto-approved)
+  useEffect(() => {
+    if (
+      currentApproval &&
+      !autoApproveRef.current.has(currentApproval.sessionId)
+    ) {
+      setExpanded(true)
+    }
+  }, [currentApproval])
+
   // Sync window size with expanded state
   useEffect(() => {
     window.electron.ipcRenderer.send('set-window-size', expanded)
   }, [expanded])
 
-  const handleSessionClick = (sessionId: string): void => {
+  const handleSessionClick = useCallback((sessionId: string): void => {
     window.electron.ipcRenderer.send('focus-terminal', sessionId)
-  }
+  }, [])
+
+  const handleAllow = useCallback((sessionId: string): void => {
+    processedAutoApproveRef.current.add(sessionId)
+    window.electron.ipcRenderer.send('permission-response', sessionId, 'allow')
+  }, [])
+
+  const handleDeny = useCallback((sessionId: string): void => {
+    processedAutoApproveRef.current.add(sessionId)
+    window.electron.ipcRenderer.send('permission-response', sessionId, 'deny')
+  }, [])
+
+  const handleAllowAll = useCallback((sessionId: string): void => {
+    processedAutoApproveRef.current.add(sessionId)
+    setAutoApproveSessions((prev) => new Set([...prev, sessionId]))
+    window.electron.ipcRenderer.send('permission-response', sessionId, 'allow')
+  }, [])
+
+  const handleTimeout = useCallback((sessionId: string): void => {
+    processedAutoApproveRef.current.add(sessionId)
+    window.electron.ipcRenderer.send('permission-timeout', sessionId)
+  }, [])
 
   const dotColor = getSessionDotColor(sessions)
   const sessionCount = sessions.length
   const sortedSessions = sortSessions(sessions)
+
+  // Show permission card only if current approval is not being auto-approved
+  const showPermissionCard =
+    currentApproval !== null && !autoApproveRef.current.has(currentApproval.sessionId)
 
   const containerStyle: React.CSSProperties = {
     ...hudStyle,
@@ -210,7 +502,11 @@ const App: React.FC = () => {
   }
 
   return (
-    <div style={containerStyle}>
+    <div
+      style={containerStyle}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+    >
       {/* Collapsed bar (always visible when window is shown) */}
       <div
         style={collapsedBarStyle}
@@ -245,24 +541,47 @@ const App: React.FC = () => {
         )}
       </div>
 
-      {/* Expanded content: session list */}
+      {/* Expanded content */}
       {expanded && (
         <div
           style={{
             flex: 1,
-            overflowY: 'auto',
-            padding: '4px 8px 12px'
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden'
           }}
         >
-          {sortedSessions.length === 0 ? (
-            <div style={{ opacity: 0.4, textAlign: 'center', marginTop: 16 }}>
-              No active sessions
-            </div>
-          ) : (
-            sortedSessions.map((s) => (
-              <SessionRow key={s.sessionId} session={s} onClick={handleSessionClick} />
-            ))
+          {/* Permission confirmation card (shown first if present) */}
+          {showPermissionCard && currentApproval && (
+            <PermissionCard
+              session={currentApproval}
+              pendingCount={extraPendingCount}
+              isHovered={isHovered}
+              onAllow={handleAllow}
+              onDeny={handleDeny}
+              onAllowAll={handleAllowAll}
+              onTimeout={handleTimeout}
+            />
           )}
+
+          {/* Session list */}
+          <div
+            style={{
+              flex: 1,
+              overflowY: 'auto',
+              padding: '4px 8px 12px'
+            }}
+          >
+            {sortedSessions.length === 0 ? (
+              <div style={{ opacity: 0.4, textAlign: 'center', marginTop: 16 }}>
+                No active sessions
+              </div>
+            ) : (
+              sortedSessions.map((s) => (
+                <SessionRow key={s.sessionId} session={s} onClick={handleSessionClick} />
+              ))
+            )}
+          </div>
         </div>
       )}
     </div>
