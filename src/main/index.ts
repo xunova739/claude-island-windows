@@ -1,6 +1,7 @@
 import { app, BrowserWindow, shell, screen, ipcMain } from 'electron'
 import { join } from 'path'
 import { startSocketServer, cleanupSocketServer } from './socketServer'
+import { createTray } from './tray'
 
 const COLLAPSED_WIDTH = 200
 const COLLAPSED_HEIGHT = 32
@@ -59,6 +60,9 @@ app.whenReady().then(() => {
       centerWindowAtTop(win, COLLAPSED_WIDTH)
     }
   })
+
+  // Create system tray icon
+  createTray(win)
 
   // Start Unix socket server, passing window getter for IPC forwarding
   startSocketServer(() => BrowserWindow.getAllWindows())

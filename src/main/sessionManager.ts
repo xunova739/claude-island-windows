@@ -1,5 +1,6 @@
 import { BrowserWindow } from 'electron'
 import { HookEvent } from './socketServer'
+import { updateTrayIcon } from './tray'
 
 export type SessionPhase =
   | 'processing'
@@ -138,6 +139,12 @@ export function processHookEvent(event: HookEvent, getWindows: () => BrowserWind
 function broadcastSessions(getWindows: () => BrowserWindow[]): void {
   const sessionList = Array.from(sessions.values())
   const hasActiveSessions = sessionList.length > 0
+
+  // Derive aggregate tray status from all sessions
+  const hasApproval = sessionList.some(s => s.phase === 'waitingForApproval')
+  const hasProcessing = sessionList.some(s => s.phase === 'processing')
+  const trayStatus = hasApproval ? 'waitingForApproval' : hasProcessing ? 'processing' : 'idle'
+  updateTrayIcon(trayStatus)
 
   for (const win of getWindows()) {
     if (win.isDestroyed()) continue
