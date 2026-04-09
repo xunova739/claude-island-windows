@@ -5,6 +5,7 @@ import { createTray } from './tray'
 import { focusTerminalByPid } from './focusTerminal'
 import { getSessions } from './sessionManager'
 import { getHookStatus, installHooks } from './hookInstaller'
+import { loadSettings, saveSettings, getStartupEnabled, setStartupEnabled, AppSettings } from './appSettings'
 
 const COLLAPSED_WIDTH = 200
 const COLLAPSED_HEIGHT = 32
@@ -75,6 +76,23 @@ app.whenReady().then(() => {
   // Hook installer IPC handlers
   ipcMain.handle('get-hook-status', () => getHookStatus())
   ipcMain.handle('install-hooks', () => installHooks())
+
+  // Settings IPC handlers
+  ipcMain.handle('get-settings', () => {
+    const settings = loadSettings()
+    // Sync startupEnabled from registry at read time
+    settings.startupEnabled = getStartupEnabled()
+    return settings
+  })
+  ipcMain.handle('save-settings', (_event, settings: AppSettings) => {
+    try {
+      setStartupEnabled(settings.startupEnabled)
+      saveSettings(settings)
+      return { success: true }
+    } catch (err) {
+      return { success: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
 
   // Create system tray icon
   createTray(win)

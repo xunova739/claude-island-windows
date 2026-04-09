@@ -7,6 +7,11 @@ interface HookStatus {
   scriptExists: boolean
 }
 
+interface AppSettings {
+  startupEnabled: boolean
+  notificationSound: 'none' | 'default'
+}
+
 const COLLAPSED_WIDTH = 200
 const COLLAPSED_HEIGHT = 32
 const EXPANDED_WIDTH = 480
@@ -410,19 +415,82 @@ interface SettingsPanelProps {
   onClose: () => void
 }
 
+function ToggleSwitch({
+  checked,
+  onChange
+}: {
+  checked: boolean
+  onChange: (v: boolean) => void
+}): React.ReactElement {
+  return (
+    <div
+      onClick={() => onChange(!checked)}
+      style={{
+        width: 32,
+        height: 18,
+        borderRadius: 9,
+        background: checked ? '#22c55e' : 'rgba(255,255,255,0.15)',
+        cursor: 'pointer',
+        position: 'relative',
+        flexShrink: 0,
+        transition: 'background 0.2s'
+      }}
+    >
+      <div
+        style={{
+          position: 'absolute',
+          top: 2,
+          left: checked ? 14 : 2,
+          width: 14,
+          height: 14,
+          borderRadius: '50%',
+          background: '#fff',
+          transition: 'left 0.2s'
+        }}
+      />
+    </div>
+  )
+}
+
 function SettingsPanel({ onClose }: SettingsPanelProps): React.ReactElement {
   const [hookStatus, setHookStatus] = useState<HookStatus | null>(null)
   const [installing, setInstalling] = useState(false)
   const [installError, setInstallError] = useState<string | null>(null)
+  const [settings, setSettings] = useState<AppSettings | null>(null)
+  const [saving, setSaving] = useState(false)
 
   const loadStatus = useCallback(async () => {
     const status = (await window.electron.ipcRenderer.invoke('get-hook-status')) as HookStatus
     setHookStatus(status)
   }, [])
 
+  const loadSettings = useCallback(async () => {
+    const s = (await window.electron.ipcRenderer.invoke('get-settings')) as AppSettings
+    setSettings(s)
+  }, [])
+
   useEffect(() => {
     void loadStatus()
-  }, [loadStatus])
+    void loadSettings()
+  }, [loadStatus, loadSettings])
+
+  const persistSettings = useCallback(async (next: AppSettings) => {
+    setSaving(true)
+    await window.electron.ipcRenderer.invoke('save-settings', next)
+    setSaving(false)
+  }, [])
+
+  const handleStartupToggle = useCallback((enabled: boolean) => {
+    const next: AppSettings = { ...(settings ?? { startupEnabled: false, notificationSound: 'default' }), startupEnabled: enabled }
+    setSettings(next)
+    void persistSettings(next)
+  }, [settings, persistSettings])
+
+  const handleSoundChange = useCallback((sound: 'none' | 'default') => {
+    const next: AppSettings = { ...(settings ?? { startupEnabled: false, notificationSound: 'default' }), notificationSound: sound }
+    setSettings(next)
+    void persistSettings(next)
+  }, [settings, persistSettings])
 
   const handleInstall = useCallback(async () => {
     setInstalling(true)
@@ -441,6 +509,16 @@ function SettingsPanel({ onClose }: SettingsPanelProps): React.ReactElement {
 
   const installed = hookStatus?.hooksConfigured && hookStatus?.scriptExists
 
+  const rowStyle: React.CSSProperties = {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: '8px 0',
+    borderBottom: '1px solid rgba(255,255,255,0.06)'
+  }
+
+  const labelStyle: React.CSSProperties = { fontSize: '12px', opacity: 0.85 }
+
   return (
     <div
       style={{
@@ -454,7 +532,8 @@ function SettingsPanel({ onClose }: SettingsPanelProps): React.ReactElement {
         zIndex: 100,
         display: 'flex',
         flexDirection: 'column',
-        padding: '16px'
+        padding: '16px',
+        overflowY: 'auto'
       }}
     >
       {/* Header */}
@@ -463,10 +542,11 @@ function SettingsPanel({ onClose }: SettingsPanelProps): React.ReactElement {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          marginBottom: '16px'
+          marginBottom: '14px',
+          flexShrink: 0
         }}
       >
-        <span style={{ fontSize: '13px', fontWeight: 600 }}>设置</span>
+        <span style={{ fontSize: '13px', fontWeight: 600 }}>设置{saving ? ' …' : ''}</span>
         <button
           onClick={onClose}
           style={{
@@ -481,6 +561,48 @@ function SettingsPanel({ onClose }: SettingsPanelProps): React.ReactElement {
         >
           ✕
         </button>
+      </div>
+
+      {/* Startup section */}
+      <div
+        style={{
+          background: 'rgba(255,255,255,0.05)',
+          borderRadius: '10px',
+          padding: '10px 12px',
+          marginBottom: '10px'
+        }}
+      >
+        <div style={rowStyle}>
+          <span style={labelStyle}>开机自启</span>
+          <ToggleSwitch
+            checked={settings?.startupEnabled ?? false}
+            onChange={handleStartupToggle}
+          />
+        </div>
+        <div style={{ ...rowStyle, borderBottom: 'none' }}>
+          <span style={labelStyle}>通知声音</span>
+          <div style={{ display: 'flex', gap: '6px' }}>
+            {(['none', 'default'] as const).map((opt) => (
+              <button
+                key={opt}
+                onClick={() => handleSoundChange(opt)}
+                style={{
+                  padding: '3px 10px',
+                  fontSize: '11px',
+                  borderRadius: '5px',
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  background: settings?.notificationSound === opt
+                    ? 'rgba(255,255,255,0.2)'
+                    : 'rgba(255,255,255,0.05)',
+                  color: settings?.notificationSound === opt ? '#fff' : 'rgba(255,255,255,0.5)',
+                  cursor: 'pointer'
+                }}
+              >
+                {opt === 'none' ? '无声' : '默认'}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {/* Hook status section */}
@@ -520,24 +642,12 @@ function SettingsPanel({ onClose }: SettingsPanelProps): React.ReactElement {
         {hookStatus && !installed && (
           <>
             {!hookStatus.scriptExists && (
-              <div
-                style={{
-                  fontSize: '11px',
-                  opacity: 0.5,
-                  marginBottom: '8px'
-                }}
-              >
+              <div style={{ fontSize: '11px', opacity: 0.5, marginBottom: '8px' }}>
                 脚本未复制至 ~/.claude/hooks/
               </div>
             )}
             {!hookStatus.hooksConfigured && (
-              <div
-                style={{
-                  fontSize: '11px',
-                  opacity: 0.5,
-                  marginBottom: '8px'
-                }}
-              >
+              <div style={{ fontSize: '11px', opacity: 0.5, marginBottom: '8px' }}>
                 ~/.claude/settings.json 未配置 hooks
               </div>
             )}
@@ -559,14 +669,7 @@ function SettingsPanel({ onClose }: SettingsPanelProps): React.ReactElement {
               {installing ? '安装中…' : '自动安装 Hook'}
             </button>
             {installError && (
-              <div
-                style={{
-                  fontSize: '11px',
-                  color: '#ef4444',
-                  marginTop: '6px',
-                  wordBreak: 'break-all'
-                }}
-              >
+              <div style={{ fontSize: '11px', color: '#ef4444', marginTop: '6px', wordBreak: 'break-all' }}>
                 {installError}
               </div>
             )}
