@@ -42,3 +42,12 @@ releases/
 # Xcode backup
 *.xcodeproj.backup/
 CLAUDE.md
+
+# Node.js / Electron
+node_modules/
+dist/
+out/
+.env
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
